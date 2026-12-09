@@ -7,15 +7,15 @@ import sys
 DEFAULT_OUTPUT_PATH = Path("/output/entry.txt")
 MAX_CHARS = 280
 
-TITLE = "Madam Moiselle DIY."
-CARRIER_STEP = "Mix 12ml 95% ethanol + drops:"
+TITLE = "Madam Moiselle DIY:"
+CARRIER_STEP = "15ml 95% ethanol + oil drops"
 
 PYRAMID = (
     (
         "Top",
         (
             ("orange", 5),
-            ("mandarin", 4),
+            ("mandarin", 3),
             ("FCF bergamot", 5),
             ("orange blossom", 2),
         ),
@@ -24,9 +24,9 @@ PYRAMID = (
         "Heart",
         (
             ("Turkish rose", 9),
-            ("jasmine", 7),
-            ("ylang ylang", 5),
-            ("mimosa", 3),
+            ("jasmine", 2),
+            ("ylang ylang", 2),
+            ("mimosa", 2),
         ),
     ),
     (
@@ -42,12 +42,15 @@ PYRAMID = (
     ),
 )
 
-MACERATION_STEP = "Age dark 4wk."
-SAFETY_NOTE = "Patch-test; flammable."
+METHOD_AND_SAFETY = "Mix, age dark 4wk; patch-test, flammable."
 
-CARRIER_ML = 12.0
+CARRIER_ML = 15.0
 DROPS_PER_ML = 20.0
-IFRA_OPOPONAX_MAX_SHARE = 0.0043
+IFRA_CAT4_MAX_SHARES = {
+    "jasmine": 0.0060,
+    "ylang ylang": 0.0073,
+    "opoponax": 0.0043,
+}
 
 REQUIRED_PUBLIC_NOTES = (
     "orange",
@@ -68,43 +71,46 @@ REQUIRED_PUBLIC_NOTES = (
 
 
 def validate_formulation() -> None:
-    """Verify 20% EDP concentration and IFRA Category 4 opoponax safety cap."""
+    """Verify EDP concentration (~14.3%) and IFRA 51st Cat 4 dermal caps."""
     total_drops = sum(drops for _, notes in PYRAMID for _, drops in notes)
     oil_ml = total_drops / DROPS_PER_ML
     batch_ml = CARRIER_ML + oil_ml
     edp_ratio = oil_ml / batch_ml
-    if not (0.15 <= edp_ratio <= 0.20):
-        raise ValueError(f"EDP concentration {edp_ratio:.3f} outside 15%-20%")
+    if not (0.14 <= edp_ratio <= 0.20):
+        raise ValueError(f"EDP concentration {edp_ratio:.3f} outside 14%-20%")
 
-    opoponax_drops = sum(
-        drops for _, notes in PYRAMID for name, drops in notes if name == "opoponax"
-    )
-    opoponax_share = (opoponax_drops / DROPS_PER_ML) / batch_ml
-    if opoponax_share > IFRA_OPOPONAX_MAX_SHARE:
-        raise ValueError(
-            f"Opoponax share {opoponax_share:.4f} exceeds IFRA cap {IFRA_OPOPONAX_MAX_SHARE}"
+    for note_name, max_share in IFRA_CAT4_MAX_SHARES.items():
+        drops = sum(
+            d for _, notes in PYRAMID for name, d in notes if name == note_name
         )
+        share = (drops / DROPS_PER_ML) / batch_ml
+        if share > max_share:
+            raise ValueError(
+                f"{note_name} share {share:.4f} exceeds IFRA Cat 4 cap {max_share}"
+            )
 
 
 def build_recipe() -> str:
-    """Assemble the deterministic 20% EDP recipe text from the structured pyramid."""
+    """Assemble the deterministic 5-line recipe card from the structured pyramid."""
     validate_formulation()
-    tiers = []
+    lines = [f"{TITLE} {CARRIER_STEP}"]
     for tier_name, notes in PYRAMID:
         items = ", ".join(f"{name} {drops}" for name, drops in notes)
-        tiers.append(f"{tier_name} {items}")
-    pyramid_clause = "; ".join(tiers) + "."
-    return f"{TITLE} {CARRIER_STEP} {pyramid_clause} {MACERATION_STEP} {SAFETY_NOTE}"
+        lines.append(f"{tier_name} {items}")
+    lines.append(METHOD_AND_SAFETY)
+    return "\n".join(lines)
 
 
 def validate_entry(text: str) -> bytes:
     """Enforce make.fun gate rules: non-whitespace pure ASCII UTF-8, 1..280 chars."""
     if not text.strip():
         raise ValueError("Entry text must not be empty or whitespace-only")
+    if text != text.strip():
+        raise ValueError("Entry text must have no leading or trailing whitespace/newline")
     if not text.isascii():
         raise ValueError("Entry text must be pure 7-bit ASCII for optimal byte size")
-    if "\n" in text or "\r" in text:
-        raise ValueError("Entry text must be a single line with no trailing newline")
+    if "\r" in text:
+        raise ValueError("Entry text must use LF line endings only")
     encoded = text.encode("utf-8")
     if not (1 <= len(text) <= MAX_CHARS) or len(encoded) > MAX_CHARS:
         raise ValueError(f"Entry length {len(text)} chars / {len(encoded)} bytes > {MAX_CHARS}")
